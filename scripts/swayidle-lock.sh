@@ -7,7 +7,8 @@
 # exec replaces this shell with swayidle; the config's `pkill swayidle` first
 # clears any previous instance so a config reload doesn't stack them.
 
-lock='swaylock -f -i $(find ~/wallpapers -type f | shuf -n1) --scaling fill'
+# Same image as the wallpaper; smk-wallpaper.sh always prints an existing file.
+lock='swaylock -f -i $(~/dotfiles/scripts/smk-wallpaper.sh current) --scaling fill'
 
 exec swayidle -w \
     timeout 300 "$lock" \

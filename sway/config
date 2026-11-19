@@ -4,7 +4,8 @@
 set $mod Mod4
 set $browser firefox
 set $terminal alacritty
-set $lock swaylock -f -i $(find ~/wallpapers -type f | shuf -n1) --scaling fill
+# Lock screen shows the current wallpaper (scripts/smk-wallpaper.sh keeps track)
+set $lock swaylock -f -i $(~/dotfiles/scripts/smk-wallpaper.sh current) --scaling fill
 # === END CONFIG===
 
 
@@ -44,7 +45,8 @@ input type:keyboard {
 
 
 # Startup
-exec_always swaybg -i ~/wallpapers/macos -m fill
+# Last wallpaper chosen with $mod+c, or ~/wallpapers/macos if there is none
+exec_always ~/dotfiles/scripts/smk-wallpaper.sh restore
 exec_always kanshi
 # Wayland environment variables
 exec systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE
@@ -62,8 +64,8 @@ exec mako
 exec_always "pkill swayidle; ~/dotfiles/scripts/swayidle-lock.sh"
 
 bindsym $mod+x exec voxtype record toggle
-# Change wallpaper
-bindsym $mod+c exec swaybg -i $(find ~/wallpapers/ -type f | shuf -n1) -m fill
+# Change wallpaper: random public-domain painting from SMK's API
+bindsym $mod+c exec ~/dotfiles/scripts/smk-wallpaper.sh
 
 # Emoji
 bindsym $mod+e exec wofi --show emoji
