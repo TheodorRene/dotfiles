@@ -64,10 +64,25 @@ type = "shell"
 command = "$HOME/dotfiles/scripts/herdr-nav.sh alt+w tab next"
 description = "next tab (nvim: :tabnext)"
 
+# Floating agent picker: fzf over every agent, ones waiting on you first,
+# with a live preview of the pane. Enter jumps there; esc closes it.
+[[keys.command]]
+key = "prefix+a"
+type = "popup"
+command = "$HOME/dotfiles/scripts/herdr-agent-picker.sh"
+description = "jump to an agent"
+width = "80%"
+height = "80%"
+
 [ui]
 # tmux habits: status line at the bottom, new windows without a name prompt.
 tab_bar_position = "bottom"
 prompt_new_tab_name = false
+# Sidebar hidden by default; ctrl+b b (toggle_sidebar) brings it back.
+# "hidden" removes it entirely when collapsed; the default "compact" leaves a
+# narrow strip.
+sidebar_start_collapsed = true
+sidebar_collapsed_mode = "hidden"
 
 # Default agent rows lead with the workspace, so with one workspace every row
 # read "impero". Lead with the tab and Claude's conversation title instead;

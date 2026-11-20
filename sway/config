@@ -13,8 +13,8 @@ set $lock swaylock -f -i $(~/dotfiles/scripts/smk-wallpaper.sh current) --scalin
 for_window [app_id=".*"] border pixel 1
 for_window [class=".*"] border pixel 1
 
-# tmux scratchpad: float, size, center, and drop into the scratchpad (shown on first launch)
-for_window [app_id="scratch-tmux"] floating enable, resize set 70 ppt 70 ppt, move position center, move scratchpad, scratchpad show
+# herdr scratchpad: float, size, center, and drop into the scratchpad (shown on first launch)
+for_window [app_id="scratch-herdr"] floating enable, resize set 70 ppt 70 ppt, move position center, move scratchpad, scratchpad show
 
 # Don't let swayidle lock/blank while a window is fullscreen (movies, video calls,
 # presentations). Covers both native-Wayland (app_id) and Xwayland (class) apps —
@@ -59,6 +59,12 @@ exec blueman-applet
 
 # Notification daemon (themed; reload live with: makoctl reload)
 exec mako
+
+# herdr server, so the session is already restored when the first client
+# attaches. `exec`, not `exec_always`: a reload must not start a second server.
+# Full path because sway's PATH has no ~/.local/bin. Panes still get the full
+# PATH, since each one starts zsh, which adds it in zsh/path.zsh.
+exec ~/.local/bin/herdr server
 
 # Idle management: auto-lock at 5m, blank displays at 10m, lock before sleep
 exec_always "pkill swayidle; ~/dotfiles/scripts/swayidle-lock.sh"
@@ -162,8 +168,8 @@ bindsym $mod+a focus parent
 bindsym $mod+Shift+minus move scratchpad
 bindsym $mod+minus scratchpad show
 
-# tmux dropdown scratchpad
-bindsym $mod+u exec ~/dotfiles/scripts/scratch-tmux.sh
+# herdr dropdown scratchpad
+bindsym $mod+u exec ~/dotfiles/scripts/scratch-herdr.sh
 
 # Switch to workspace
 bindsym $mod+1 workspace number 1
