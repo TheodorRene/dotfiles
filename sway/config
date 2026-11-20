@@ -45,8 +45,13 @@ input type:keyboard {
 
 
 # Startup
-# Last wallpaper chosen with $mod+c, or ~/wallpapers/macos if there is none
+# Last wallpaper chosen with $mod+c, or ~/wallpapers/macos if there is none.
+# On every reload, so the wallpaper never goes grey.
 exec_always ~/dotfiles/scripts/smk-wallpaper.sh restore
+# A new painting at each login (`exec` runs at startup only, never on reload).
+# It replaces the restored one a few seconds later, once downloaded; offline it
+# fails silently and the restored one stays.
+exec ~/dotfiles/scripts/smk-wallpaper.sh login
 exec_always kanshi
 # Wayland environment variables
 exec systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE

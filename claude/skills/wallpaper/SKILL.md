@@ -59,7 +59,14 @@ record is thin rather than padding it out.
   so they're free to use. IIIF scales them to 3840 px wide on SMK's side.
 - Images go to `~/wallpapers/smk/<object_number>.jpg`. The current choice is
   `~/.local/state/wallpaper/current` (a symlink) plus `current.json` (the record).
-  It survives a reboot: sway's `exec_always … restore` shows it again.
+- **It changes at every login**: sway's `exec … login` (startup only, not on
+  reload) runs `next` quietly. Meanwhile `exec_always … restore` shows the
+  previous painting, so at login the old one appears first and is swapped for the
+  new one a few seconds later, once downloaded. On a config reload only `restore`
+  runs, so the painting stays.
+- `login` waits up to 30 s for NetworkManager (`nm-online`), then tries once. If
+  that fails (offline, SMK down), it only logs to stderr, with no notification,
+  and the restored painting stays up. `next` on `$mod+c` still notifies on failure.
 - swaylock (`$lock` in `sway/config`, and `scripts/swayidle-lock.sh`) calls
   `smk-wallpaper.sh current`, which **always prints an existing file** (falling
   back to `~/wallpapers/macos`). Keep it that way: an empty path would break

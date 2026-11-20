@@ -4,15 +4,17 @@
 # public_domain:true works, which SMK marks as Public Domain Mark 1.0.
 #
 #   smk-wallpaper.sh [next]   fetch a new painting and make it the wallpaper
+#   smk-wallpaper.sh login    `next`, but silent on failure (sway startup)
 #   smk-wallpaper.sh fetch    only download one; print its path
 #   smk-wallpaper.sh current  print the current wallpaper's file (for swaylock)
 #   smk-wallpaper.sh info     the current painting's story, as JSON
-#   smk-wallpaper.sh restore  show the current wallpaper again (sway startup)
+#   smk-wallpaper.sh restore  show the current wallpaper again (every sway reload)
 #
 # Images land in ~/wallpapers/smk/. The current one is remembered in
 # ~/.local/state/wallpaper/ (a symlink plus the SMK record), so it survives a
-# reboot and swaylock shows the same picture. $mod+c runs `next`; the
-# `wallpaper` Claude skill uses `info`.
+# reboot and swaylock shows the same picture. sway runs `restore` on every
+# reload and `login` once per login; $mod+c runs `next`; the `wallpaper`
+# Claude skill uses `info`.
 set -euo pipefail
 
 dir=~/wallpapers/smk
@@ -23,7 +25,14 @@ art='https://api.smk.dk/api/v1/art'
 search="$art/search/?keys=*&rows=1&fields=object_number,image_iiif_id"
 filters='&filters=[has_image:true],[public_domain:true],[image_hq:true],[object_names:maleri],[image_orientation:landscape]'
 
-fail() { notify-send -u critical "SMK wallpaper" "$1"; echo "smk-wallpaper: $1" >&2; exit 1; }
+quiet=
+# Nothing has been shown or changed when this runs, so the current painting
+# stays up. At login ($quiet) it only logs: no network is normal there.
+fail() {
+  [[ -n $quiet ]] || notify-send -u critical "SMK wallpaper" "$1"
+  echo "smk-wallpaper: $1" >&2
+  exit 1
+}
 
 # The current wallpaper file; never empty, because swaylock -i needs a path.
 current_path() {
@@ -114,9 +123,14 @@ next() {
 
 case ${1:-next} in
   next)    next ;;
+  login)   quiet=1
+           # Wifi may still be connecting at login; give it up to 30 s.
+           # Offline (or no NetworkManager), curl then fails fast and quietly.
+           nm-online -q -t 30 || true
+           next ;;
   fetch)   next fetch ;;
   current) current_path ;;
   info)    info ;;
   restore) show "$(current_path)" ;;
-  *)       sed -n '6,10p' "$0" | sed 's/^# *//' >&2; exit 2 ;;
+  *)       sed -n '6,11p' "$0" | sed 's/^# *//' >&2; exit 2 ;;
 esac
