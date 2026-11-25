@@ -4,7 +4,7 @@
 # public_domain:true works, which SMK marks as Public Domain Mark 1.0.
 #
 #   smk-wallpaper.sh [next]   fetch a new painting and make it the wallpaper
-#   smk-wallpaper.sh login    `next`, but silent on failure (sway startup)
+#   smk-wallpaper.sh login    `restore` if today's is set, else a silent `next`
 #   smk-wallpaper.sh fetch    only download one; print its path
 #   smk-wallpaper.sh current  print the current wallpaper's file (for swaylock)
 #   smk-wallpaper.sh info     the current painting's story, as JSON
@@ -13,8 +13,10 @@
 # Images land in ~/wallpapers/smk/. The current one is remembered in
 # ~/.local/state/wallpaper/ (a symlink plus the SMK record), so it survives a
 # reboot and swaylock shows the same picture. sway runs `restore` on every
-# reload and `login` once per login; $mod+c runs `next`; the `wallpaper`
-# Claude skill uses `info`.
+# reload and `login` once per login, which fetches a new painting only on the
+# first login of a day (current.json's mtime says when the painting was set);
+# $mod+c runs `next` at any time, and that counts as today's painting. The
+# `wallpaper` Claude skill uses `info`.
 set -euo pipefail
 
 dir=~/wallpapers/smk
@@ -124,9 +126,20 @@ next() {
 case ${1:-next} in
   next)    next ;;
   login)   quiet=1
-           # Wifi may still be connecting at login; give it up to 30 s.
-           # Offline (or no NetworkManager), curl then fails fast and quietly.
-           nm-online -q -t 30 || true
+           # One painting a day: if today's is already set (by login or
+           # $mod+c; next writes current.json), just show it, no network.
+           if [[ $(current_path) != "$fallback" && -s $state/current.json
+                 && $(date -r "$state/current.json" +%F) == "$(date +%F)" ]]; then
+             show "$(current_path)"
+             exit 0
+           fi
+           # Wifi may still be connecting at login; wait up to 60 s for the API
+           # itself. nm-online returns too early (the Docker bridge counts as
+           # connected). Still offline after that, next fails quietly.
+           for _ in {1..20}; do
+             curl -sgf -o /dev/null --max-time 5 "$search$filters" && break
+             sleep 3
+           done
            next ;;
   fetch)   next fetch ;;
   current) current_path ;;
