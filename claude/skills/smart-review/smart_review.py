@@ -7,8 +7,9 @@ Subcommands:
                               hunk listing to a session directory, print the paths.
                               --pr checks the PR out in <session>/worktree.
   render SESSION PLAN.json    Render review.html in the session directory per the plan
-                              and open it in the default browser. --no-open skips the
-                              browser; --out PATH writes the page elsewhere.
+                              and open it in the default browser, then print the
+                              verdict as markdown. --no-open skips the browser;
+                              --out PATH writes the page elsewhere.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ STORY_RE = re.compile(r"\bsc-(\d+)\b", re.IGNORECASE)
 # $SHORTCUT_WORKSPACE. Without it the page names the story but doesn't link it.
 SHORTCUT_STORY_URL = "https://app.shortcut.com/{workspace}/story/{story_id}"
 SKIPPED_FILE_LINE_CAP = 400  # lines of diff embedded per skipped file before truncating
+DECISIONS = {"merge": "Merge", "changes": "Don't merge (changes needed)", "closer-look": "Needs a closer look"}
+HIGHLIGHT_KINDS = {"problem": "Problem", "concern": "Concern", "good": "Good"}  # in severity order
 
 
 def run(args, cwd=None, env=None, check=True, input=None) -> bytes:
@@ -474,6 +477,7 @@ def build_review(plan: dict, state: dict, files: dict[str, FileDiff]) -> Review:
             sys.exit(f"plan skips {entry['path']!r}, which is not in the diff")
         planned.add(entry["path"])
 
+    check_verdict(plan, files)
     unclassified = [path for path in files if path not in planned]
     if unclassified:
         items.append({"section": "Unclassified (not in the plan, shown in full)"})
@@ -492,6 +496,36 @@ def build_review(plan: dict, state: dict, files: dict[str, FileDiff]) -> Review:
             item.index = index
             item.section = section
     return Review(plan, state, files, items, skipped, unclassified)
+
+
+def check_verdict(plan: dict, files: dict[str, FileDiff]):
+    """Refuses a plan without a usable verdict, and sorts its highlights most severe first."""
+    verdict = plan.get("verdict")
+    if not isinstance(verdict, dict):
+        sys.exit("plan has no verdict; add {\"verdict\": {\"decision\", \"why\", \"highlights\"}}")
+    if verdict.get("decision") not in DECISIONS:
+        sys.exit(f"verdict decision must be one of {', '.join(DECISIONS)}")
+    if not verdict.get("why"):
+        sys.exit("verdict has no `why`")
+    highlights = verdict.setdefault("highlights", [])
+    for h in highlights:
+        if h.get("kind") not in HIGHLIGHT_KINDS:
+            sys.exit(f"highlight kind must be one of {', '.join(HIGHLIGHT_KINDS)}: {h}")
+        if not h.get("text"):
+            sys.exit(f"highlight has no text: {h}")
+        if h["kind"] == "problem" and not h.get("scenario"):
+            sys.exit(f"problem highlight needs a failure `scenario`: {h['text']}")
+        if "line" in h and not str(h["line"]).isdigit():
+            sys.exit(f"highlight line must be a line number: {h}")
+        if h.get("path") and h["path"] not in files:
+            print(f"warning: highlight path {h['path']!r} is not in the diff; shown without a link", file=sys.stderr)
+    kinds = {h["kind"] for h in highlights}
+    if verdict["decision"] == "changes" and "problem" not in kinds:
+        sys.exit("verdict `changes` needs at least one `problem` highlight")
+    if verdict["decision"] == "closer-look" and not kinds & {"problem", "concern"}:
+        sys.exit("verdict `closer-look` needs at least one `problem` or `concern` highlight")
+    order = list(HIGHLIGHT_KINDS)
+    highlights.sort(key=lambda h: order.index(h["kind"]))
 
 
 # --------------------------------------------------------------------------- intra-line diff
@@ -662,7 +696,7 @@ def render_hunk(card_id: str, hunk: Hunk, file: FileDiff, hidden: bool, hidden_r
         if row["new"] is not None and str(row["new"]) in line_notes:
             key = str(row["new"])
             used_line_notes.add(key)
-            rows.append(note_row(f"line {key}", line_notes[key]))
+            rows.append(note_row(f"line {key}", line_notes[key], f"{card_id}-L{key}"))
     rows.append("</tbody>")
     return "\n".join(rows)
 
@@ -670,8 +704,9 @@ def render_hunk(card_id: str, hunk: Hunk, file: FileDiff, hidden: bool, hidden_r
 COLGROUP = '<colgroup><col class="col-n"><col class="col-n"><col></colgroup>'
 
 
-def note_row(tag: str, text: str) -> str:
-    return f'<tr class="note"><td colspan="3"><div class="note-card"><button type="button" class="dismiss" title="Dismiss note" aria-label="Dismiss note"></button><span class="note-tag">{esc(tag)}</span>{note_html(text)}</div></td></tr>'
+def note_row(tag: str, text: str, row_id: str = "") -> str:
+    id_attr = f' id="{row_id}"' if row_id else ""
+    return f'<tr class="note"{id_attr}><td colspan="3"><div class="note-card"><button type="button" class="dismiss" title="Dismiss note" aria-label="Dismiss note"></button><span class="note-tag">{esc(tag)}</span>{note_html(text)}</div></td></tr>'
 
 
 def status_badge(file: FileDiff) -> str:
@@ -727,7 +762,7 @@ def render_card(card: Card, root: Path) -> str:
         stray = {k: v for k, v in card.line_notes.items() if k not in used}
         for key in stray:
             print(f"warning: {file.path}: line note for line {key} is not inside any hunk; shown at the top", file=sys.stderr)
-        stray_rows = "".join(note_row(f"line {k}", v) for k, v in stray.items())
+        stray_rows = "".join(note_row(f"line {k}", v, f"{card_id}-L{k}") for k, v in stray.items())
         body = f'<table class="diff">{COLGROUP}{stray_rows}{"".join(parts)}</table>{source}'
     return f'<section class="file" id="{card_id}">{head}{note}{body}</section>'
 
@@ -755,6 +790,65 @@ def render_skipped(entry: dict, file: FileDiff, index: int) -> str:
         f'<span class="counts"><span class="plus">+{added}</span> <span class="minus">−{removed}</span></span>'
         f'<span class="muted">{reason}</span></summary>{body}</details>'
     )
+
+
+def highlight_anchor(review: Review, highlight: dict) -> str | None:
+    """Id of the page element a highlight points at: the line note at its line, else the hunk
+    containing that line, else the file. None when the path is not on the page."""
+    path, line = highlight.get("path"), highlight.get("line")
+    card = next((c for c in review.cards if c.file.path == path), None)
+    if card is None:
+        skipped = [e["path"] for e in review.skipped]
+        return f"s{skipped.index(path) + 1}" if path in skipped else None
+    card_id = f"f{card.index}"
+    if line is None:
+        return card_id
+    if str(line) in card.line_notes:
+        return f"{card_id}-L{line}"
+    for hunk in card.file.hunks:
+        first = first_line(hunk.new_start, hunk.new_count)
+        if first <= int(line) < first + hunk.new_count:
+            return f"{card_id}-h{hunk.number}"
+    return card_id
+
+
+def highlight_location(highlight: dict) -> str:
+    path, line = highlight.get("path"), highlight.get("line")
+    return f"{path}:{line}" if path and line else path or ""
+
+
+def render_verdict(review: Review) -> str:
+    verdict = review.plan["verdict"]
+    items = []
+    for h in verdict["highlights"]:
+        location = highlight_location(h)
+        anchor = highlight_anchor(review, h)
+        if location:
+            location = f"<code>{esc(location)}</code>"
+            if anchor:
+                location = f'<a href="#{anchor}">{location}</a>'
+        scenario = f'<div class="scenario">Scenario: {note_html(h["scenario"])}</div>' if h.get("scenario") else ""
+        items.append(
+            f'<li class="hl {h["kind"]}"><span class="hl-kind">{HIGHLIGHT_KINDS[h["kind"]]}</span>'
+            f'<div class="hl-body">{location} {note_html(h["text"])}{scenario}</div></li>'
+        )
+    listing = f'<ol class="highlights">{"".join(items)}</ol>' if items else ""
+    return (
+        f'<section class="verdict {verdict["decision"]}"><div class="verdict-head">'
+        f'<span class="verdict-tag">Verdict</span><span class="decision">{esc(DECISIONS[verdict["decision"]])}</span></div>'
+        f'<p class="why">{note_html(verdict["why"])}</p>{listing}</section>'
+    )
+
+
+def verdict_text(verdict: dict) -> str:
+    """The verdict as markdown, for the chat reply."""
+    out = [f"**Verdict: {DECISIONS[verdict['decision']]}.** {verdict['why']}"]
+    for h in verdict["highlights"]:
+        location = highlight_location(h)
+        location = f"`{location}` " if location else ""
+        scenario = f" Scenario: {h['scenario']}" if h.get("scenario") else ""
+        out.append(f"- **{HIGHLIGHT_KINDS[h['kind']]}:** {location}{h['text']}{scenario}")
+    return "\n".join(out)
 
 
 def render_toc(review: Review) -> str:
@@ -833,6 +927,7 @@ def render_page(review: Review) -> str:
 
     return PAGE_TEMPLATE.format(
         title=esc(title),
+        verdict=render_verdict(review),
         summary=summary,
         pr_link=pr_link,
         commits=commits,
@@ -864,6 +959,7 @@ PAGE_TEMPLATE = """<!doctype html>
 <main>
 <header>
 <h1>{title}</h1>
+{verdict}
 {pr_link}
 {commits}
 {summary}
@@ -935,6 +1031,19 @@ h1 { font-size: 22px; margin: 0 0 8px; }
 .warn { background: var(--warn-bg); color: var(--warn-fg); padding: 8px 12px; border-radius: 6px; margin-top: 8px; }
 .warn summary { cursor: pointer; }
 .warn ul { margin: 6px 0 0; padding-left: 20px; font-size: 12px; }
+.verdict { --accent: var(--badge-mod); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 4px 0 14px; max-width: 100ch; }
+.verdict.merge { --accent: var(--badge-add); } .verdict.changes { --accent: var(--badge-del); }
+.verdict-head { display: flex; align-items: baseline; gap: 10px; }
+.verdict-tag { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.verdict .decision { font-size: 17px; font-weight: 600; color: var(--accent); }
+.verdict .why { margin: 4px 0 0; }
+.verdict code { font-size: 12px; background: var(--head); padding: 0 4px; border-radius: 3px; }
+.highlights { list-style: none; margin: 10px 0 0; padding: 0; }
+.highlights li { display: flex; gap: 10px; padding: 5px 0; border-top: 1px solid var(--border); }
+.hl-kind { flex: 0 0 5.5em; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; padding-top: 2px; }
+.hl.problem .hl-kind { color: var(--badge-del); } .hl.concern .hl-kind { color: var(--badge-mod); } .hl.good .hl-kind { color: var(--badge-add); }
+.hl-body { min-width: 0; }
+.scenario { color: var(--muted); font-size: 13px; margin-top: 2px; }
 .section-title { font-size: 16px; margin: 28px 0 10px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
 .file { border: 1px solid var(--border); border-radius: 6px; margin: 0 0 16px; overflow: hidden; scroll-margin-top: 8px; }
 section.file.selected { border-color: var(--link); box-shadow: 0 0 0 2px var(--link); }
@@ -1185,19 +1294,39 @@ JS = """
       all.forEach(function (b) { setOpen(b, anyClosed); });
     }
   });
+  function reveal(target) {
+    var hunk = target.closest('tbody.hunk');
+    if (hunk && hunk.hidden) setOpen(document.querySelector('button.toggle[aria-controls="' + hunk.id + '"]'), true);
+    var note = target.closest('tr.note');
+    if (note) { note.hidden = false; if (document.body.classList.contains('notes-hidden')) setNotesHidden(false); }
+    var skipped = target.closest('details.skipped');
+    if (skipped) skipped.open = true;
+    var i = files.indexOf(target.closest('section.file'));
+    if (i >= 0) { if (files[i].classList.contains('viewed')) setViewed(i, false); select(i, false); }
+    target.scrollIntoView({ block: 'center' });
+  }
+  document.querySelectorAll('.verdict a[href^="#"]').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      var target = document.getElementById(a.getAttribute('href').slice(1));
+      if (!target) return;
+      e.preventDefault();
+      history.replaceState(null, '', a.getAttribute('href'));
+      reveal(target);
+    });
+  });
   select(Math.max(files.findIndex(function (f) { return '#' + f.id === location.hash; }), 0), false);
 })();
 """
 
 
 def cmd_render(args):
-    session = Path(args.session)
+    session = Path(args.session).resolve()
     state = json.loads((session / "state.json").read_text())
     plan = json.loads(Path(args.plan).read_text())
     files = {f.path: f for f in parse_patch((session / "diff.patch").read_bytes())}
     review = build_review(plan, state, files)
 
-    out = Path(args.out) if args.out else session / "review.html"
+    out = Path(args.out).resolve() if args.out else session / "review.html"
     out.write_text(render_page(review), errors="surrogateescape")
     (session / "plan.json").write_text(json.dumps(plan, indent=2))
 
@@ -1207,6 +1336,8 @@ def cmd_render(args):
     print(f"showing {shown} of {total} hunks across {len(review.cards)} of {len(files)} files; {len(review.skipped)} skipped")
     if review.unclassified:
         print(f"unclassified (shown in full at the end): {', '.join(review.unclassified)}")
+    print("\nverdict (put this in the reply):")
+    print(verdict_text(plan["verdict"]))
     if not args.no_open:
         webbrowser.open(out.as_uri())
 

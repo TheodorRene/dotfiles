@@ -1,13 +1,14 @@
 ---
 name: smart-review
-description: Smart Review — a curated code review as a GitHub-style HTML page in the browser. Use when the user says "/smart-review", "smart review", or wants to see only the interesting parts of the current change with explanations alongside. Reviews uncommitted changes to tracked files if there are any, otherwise all commits since the base branch, or a pull request given by number, URL or branch. Collapses mechanical hunks (imports, generated files, rename fallout, formatting), orders files for understanding with tests last, and places review notes next to the code they explain.
+description: Smart Review — a curated code review as a GitHub-style HTML page in the browser. Use when the user says "/smart-review", "smart review", or wants to see only the interesting parts of the current change with explanations alongside. Reviews uncommitted changes to tracked files if there are any, otherwise all commits since the base branch, or a pull request given by number, URL or branch. Collapses mechanical hunks (imports, generated files, rename fallout, formatting), orders files for understanding with tests last, places review notes next to the code they explain, and gives an overall verdict (merge, don't merge, needs a closer look) with the key findings.
 ---
 
 # Smart Review
 
 Curate the current change into one self-contained HTML page that looks like a GitHub pull request
 diff: files in reading order, mechanical hunks collapsed, review notes rendered as comment cards
-directly under the lines they explain, generated files folded away at the bottom.
+directly under the lines they explain, generated files folded away at the bottom. At the top sits
+the reviewer's own verdict with its highlights, which is also given in the chat reply.
 
 Helper script: `~/.claude/skills/smart-review/smart_review.py` (Python 3, no dependencies).
 
@@ -50,19 +51,28 @@ Helper script: `~/.claude/skills/smart-review/smart_review.py` (Python 3, no dep
 4. **Classify every hunk** as shown or hidden, and every file as reviewed or skipped, using the
    rules below. Default to showing when unsure.
 
-5. **Decide the reading order** (rules below) and write the plan JSON to the scratchpad.
+5. **Judge the change** (rules under "Verdict" below): pick the verdict, the highlights and the
+   reason. Every problem highlight also gets a `line_notes` entry at the same line.
 
-6. **Render it:**
+6. **Decide the reading order** (rules below) and write the plan JSON to the scratchpad.
+
+7. **Render it:**
    ```
    python3 ~/.claude/skills/smart-review/smart_review.py render <session> <plan.json>
    ```
    This writes `<session>/review.html` and opens it in the default browser. Add `--no-open` to
-   write without opening. The script refuses plans that reference unknown paths or hunk numbers.
+   write without opening. The script refuses plans that reference unknown paths or hunk numbers,
+   or that have no valid verdict. It prints the verdict as markdown at the end.
    Files in the diff but missing from the plan are shown in full at the end under "Unclassified",
    so forgetting a file is visible, not silent.
 
-7. **Reply briefly**: the scope, the reading order as a numbered list with one line per file, what
-   was hidden or skipped and why in one or two lines, and anything that worried you while reading.
+8. **Reply briefly.** For a PR, start with the motivation, in a few plain sentences: the
+   backstory (what problem or request led to it, from the story, the PR body and linked PRs or
+   stories) and what the PR is supposed to do. Say where that is unclear or the sources disagree.
+   This goes in the reply only, not on the page. Then the verdict block exactly as `render`
+   printed it, in every mode, so the user knows the outcome without opening the browser. Then
+   the scope, the reading order as a numbered list with one line per file, and what
+   was hidden or skipped and why in one or two lines.
    The notes on the page already have the detail; do not repeat them hunk by hunk. If the user
    disagrees with a hiding decision, re-run `render` with an adjusted plan on the same session.
    For a PR, also give the worktree path, then stay available for follow-up questions about the
@@ -126,12 +136,55 @@ Three kinds of note, all optional, all plain text with `backticks` for code:
 Write every note as a plain statement: the fact, then stop. No build-up, no "interestingly" or
 "worth noting", no restating the diff in prose.
 
+## Verdict
+
+Judge the change as a plain reviewer would, after reading all of it. Pick one `decision`:
+
+- `merge`: correct as far as you can tell, nothing that needs changing first. Nits do not block.
+- `changes` (shown as "Don't merge (changes needed)"): at least one problem you can state as a
+  concrete failure: a bug, a broken contract, a missing migration step, a security hole, a test
+  that does not test what it claims. Needs at least one `problem` highlight.
+- `closer-look`: you cannot vouch for it either way: a risky area you could not verify (auth,
+  concurrency, data migration, code outside the diff), a design question for a human, missing
+  context (no story, a story the diff contradicts). Needs at least one `problem` or `concern`.
+
+`why` is one or two sentences on why that decision and not another one.
+
+`highlights` are the few findings that matter most, five or six at most. Severity order is
+problem, then concern, then good; the script keeps that order and keeps yours within a kind, so
+list the most severe first.
+
+- `problem`: something wrong. `scenario` is required: the concrete input or state and what goes
+  wrong ("a user with two tenants opens X → sees the other tenant's rows").
+- `concern`: a risk you could not rule out, or a question that needs a human. Say what you would
+  check. A `scenario` is welcome when there is one.
+- `good`: a point in the change's favour that a reviewer should know: a test that pins the edge
+  case, a migration that is safe to re-run. Not praise for its own sake.
+
+Give each highlight `path` and `line` (new-side) when it has a location. A highlight links to the
+line note at the same line if there is one, else to the hunk holding that line, else to the
+file. So put the details of a problem in a `line_notes` entry at the same line, and keep the
+highlight itself to one sentence. Only state as a problem what you verified in the code; what you
+only suspect is a concern.
+
 ## Plan format
 
 ```json
 {
   "title": "Short title of the change",
   "summary": "Two or three sentences on what the change does and the one thing to scrutinise.",
+  "verdict": {
+    "decision": "changes",
+    "why": "The retention default drops to 0 days, which deletes data on the next nightly run.",
+    "highlights": [
+      {"kind": "problem", "path": "backend/src/model.rs", "line": 148,
+       "text": "`retention_days` defaults to 0 instead of 7.",
+       "scenario": "A tenant without an explicit setting has all archived rows deleted at 02:00."},
+      {"kind": "concern", "path": "backend/src/service.rs", "line": 40,
+       "text": "The lock is taken after the read; could not confirm callers are serialised."},
+      {"kind": "good", "path": "backend/tests/model.rs", "text": "The migration test covers the null case."}
+    ]
+  },
   "order": [
     {"section": "1. Schema"},
     {
@@ -154,6 +207,9 @@ Write every note as a plain statement: the fact, then stop. No build-up, no "int
 
 - `show` is a list of per-file hunk numbers or `"all"`. Omitting it means `"all"`. An empty list
   hides the file entirely (same as `skip`, but keep `skip` for the reason).
+- `verdict` is required: `decision` and `why` always, `highlights` may be empty only for `merge`.
+  A highlight needs `kind` and `text`; `path`, `line` and `scenario` are optional except that a
+  `problem` must have a `scenario`.
 - `note`, `hunk_notes`, `line_notes`, `hidden_reason` are optional.
 - Hunk numbers come from `hunks.txt` for this session and are per file. Line numbers in
   `line_notes` are new-side line numbers and must fall inside a hunk of that file: line numbers in
@@ -161,6 +217,8 @@ Write every note as a plain statement: the fact, then stop. No build-up, no "int
 
 ## The page
 
+The verdict box sits under the title, coloured by decision, with the highlights as a list; each
+`path:line` jumps to its note or hunk, opening a hidden hunk or a file marked viewed on the way.
 The header lists the commits under review, oldest first, and for a PR links to the PR, each
 commit on GitHub and the Shortcut story. Each file header has a Copy button for its repo-relative path. Every note has a × that dismisses it (remembered per page in the browser); a header link brings dismissed notes back. Sidebar with the reading order and skipped files. One file is always selected (blue ring, highlighted
 in the sidebar); `j`/`k` move the selection and scroll to it, clicking a file or sidebar entry selects
