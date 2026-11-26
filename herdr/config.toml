@@ -74,6 +74,13 @@ description = "jump to an agent"
 width = "80%"
 height = "80%"
 
+# ctrl+b m: jump to the main chat (the tab labelled "main") and back again.
+[[keys.command]]
+key = "prefix+m"
+type = "shell"
+command = "$HOME/dotfiles/scripts/herdr-main-toggle.sh"
+description = "main chat <-> where you were"
+
 [ui]
 # tmux habits: status line at the bottom, new windows without a name prompt.
 tab_bar_position = "bottom"
