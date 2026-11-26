@@ -7,8 +7,9 @@
 # exec replaces this shell with swayidle; the config's `pkill swayidle` first
 # clears any previous instance so a config reload doesn't stack them.
 
-# Same image as the wallpaper; smk-wallpaper.sh always prints an existing file.
-lock='swaylock -f -i $(~/dotfiles/scripts/smk-wallpaper.sh current) --scaling fill'
+# hyprlock over the current wallpaper. lock-screen.sh returns only once the
+# screen is locked (hyprlock has no -f), so before-sleep can't race the suspend.
+lock=~/dotfiles/scripts/lock-screen.sh
 
 exec swayidle -w \
     timeout 300 "$lock" \

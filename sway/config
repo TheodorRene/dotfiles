@@ -4,8 +4,10 @@
 set $mod Mod4
 set $browser firefox
 set $terminal alacritty
-# Lock screen shows the current wallpaper (scripts/smk-wallpaper.sh keeps track)
-set $lock swaylock -f -i $(~/dotfiles/scripts/smk-wallpaper.sh current) --scaling fill
+# Lock screen: hyprlock with a clock over the current SMK painting
+# (hypr/hyprlock.conf). The script returns once the screen is really locked,
+# and falls back to swaylock if hyprlock won't start.
+set $lock ~/dotfiles/scripts/lock-screen.sh
 # === END CONFIG===
 
 

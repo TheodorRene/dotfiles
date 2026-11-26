@@ -8,6 +8,7 @@
 #   smk-wallpaper.sh fetch    only download one; print its path
 #   smk-wallpaper.sh current  print the current wallpaper's file (for swaylock)
 #   smk-wallpaper.sh info     the current painting's story, as JSON
+#   smk-wallpaper.sh caption  title / artist (dates), Pango markup (hyprlock)
 #   smk-wallpaper.sh restore  show the current wallpaper again (every sway reload)
 #
 # Images land in ~/wallpapers/smk/. The current one is remembered in
@@ -123,6 +124,16 @@ next() {
   notify-send "Wallpaper" "$(jq -r '"\(.titles[0].title // "Untitled")\n\(.artist[0] // "Unknown") (\(.production_date[0].period // "?")) · SMK \(.object_number)"' <<<"$record")"
 }
 
+# Two lines for the lock screen (hypr/hyprlock.conf): the title in italics, then
+# artist and dates. Pango markup, so escape &<>. Prints nothing when the
+# wallpaper isn't an SMK painting, so the label stays empty.
+caption() {
+  [[ $(current_path) != "$fallback" && -s $state/current.json ]] || return 0
+  jq -r 'def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+    "<i>\(.titles[0].title // "Untitled" | esc)</i>\n\(.artist[0] // "Unknown" | esc) (\(.production_date[0].period // "?"))"' \
+    "$state/current.json"
+}
+
 case ${1:-next} in
   next)    next ;;
   login)   quiet=1
@@ -144,6 +155,7 @@ case ${1:-next} in
   fetch)   next fetch ;;
   current) current_path ;;
   info)    info ;;
+  caption) caption ;;
   restore) show "$(current_path)" ;;
-  *)       sed -n '6,11p' "$0" | sed 's/^# *//' >&2; exit 2 ;;
+  *)       sed -n '6,12p' "$0" | sed 's/^# *//' >&2; exit 2 ;;
 esac
