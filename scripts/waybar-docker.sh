@@ -41,7 +41,7 @@ done < <(printf '%s\n' "$rows" | sort -t$'\t' -k3,3 -k1,1 | esc)
 [ "$count" -gt 0 ] || hide
 
 jq -cn \
-  --arg text "🐳 $count" \
+  --arg text "󰡨 $count" \
   --arg tooltip "${tooltip%$'\n'}" \
   --arg class "$class" \
   '{text: $text, tooltip: $tooltip, class: $class}'
