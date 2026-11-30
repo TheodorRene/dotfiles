@@ -584,6 +584,32 @@ only your own section** (`git add -p`), never the whole file.
   measurement table, what's not verified (reboot with EQ on, unplug, `pick`),
   and the 2026-10-14 dead ends.
 
+## Spotify startup
+- **Spotify is the snap, and a cold start costs ~4.5 s for the snap's
+  squashfs alone** (measured 2026-11-29). Snap cold: window at 5.2 s, usable
+  at ~7.6 s. Warm: window at 0.5 s, usable at ~2 s. The same binary copied to
+  ext4 opens its window in **0.62 s cold**. A start reads ~325 MB (`libcef.so`
+  is 250 MB), and the image is mounted `threads=single`.
+- **Dead end, don't re-theorise:** not snap confinement (0.13 s, command chain
+  included), not XWayland (already `xdg_shell` through the desktop override),
+  not software rendering (the `xe` render engine is busy), not the network
+  (artwork only, ~1 s after the UI is usable). Launch flags have nothing left
+  to give.
+- **The 22 GB in `~/snap/spotify/common` is the streamed-audio cache, not
+  offline downloads**, and warm starts are 2 s with it in place. Prune it for
+  disk space, not for speed (not tested without it).
+- **Gotcha: the window title isn't a readiness signal.** Spotify sets
+  `Spotify Premium` the moment the window maps. Time "usable" from screenshots.
+- **Gotcha if dropping the snap:** a plain `snap remove` snapshots the ~22 GB
+  of data into `/var/lib/snapd/snapshots`; use `--purge`. The desktop override
+  (`applications/spotify_spotify.desktop`) has to be renamed and re-pointed
+  for a deb or Flatpak.
+- Open/optional: switch to the deb or the Flatpak (`--user`, no sudo), or
+  preload the snap's files at login. **Nothing applied.**
+- Write-up: `docs/spotify-slow-first-launch.md`: cold/warm timings and
+  per-process start times, the ext4 A/B, the ruled-out table, ranked options
+  with switching steps, and the timing script for re-measuring.
+
 ## Webcam / USB video
 - Built-in camera is the Intel **`ipu7`** block and claims **`/dev/video0`-`video31`**
   on its own. A USB webcam therefore lands somewhere above that (the Anker
