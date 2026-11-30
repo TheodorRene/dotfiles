@@ -241,6 +241,20 @@ bindsym --whole-window $mod+button6 exec ~/dotfiles/scripts/volume.sh down
 bindsym --whole-window $mod+button8 exec playerctl next
 bindsym --whole-window $mod+button9 exec playerctl previous
 
+# Touchpad gestures. They fire once, on release. Unbound ones still reach the
+# app under the pointer (e.g. 2-finger pinch-zoom in Firefox), so always give a
+# finger count: a binding without one swallows every count.
+# No quotes: inside --input-device=$tp they'd become part of the device name.
+set $tp 11311:52:VEN_2C2F:00_2C2F:0034_Touchpad
+bindgesture --input-device=$tp swipe:3:right workspace next_on_output
+bindgesture --input-device=$tp swipe:3:left  workspace prev_on_output
+bindgesture --input-device=$tp swipe:4:right move container to workspace next_on_output, workspace next_on_output
+bindgesture --input-device=$tp swipe:4:left  move container to workspace prev_on_output, workspace prev_on_output
+bindgesture --input-device=$tp swipe:3:up    scratchpad show
+bindgesture --input-device=$tp swipe:3:down  workspace back_and_forth
+bindgesture --input-device=$tp pinch:4:outward fullscreen enable
+bindgesture --input-device=$tp pinch:4:inward  fullscreen disable
+
 # Media mode (disabled)
 # mode "media" {
 #     bindsym space exec playerctl play-pause
