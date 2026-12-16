@@ -250,10 +250,12 @@ Symlinks `/etc/systemd/{system/user.slice.d,oomd.conf.d,zram-generator.conf}`.
 ~/dotfiles/scripts/install-oomd-tuning.sh
 ```
 
-**VM sysctls + boot** — tuned for the zram-primary layout (no swap read-ahead,
+**Sysctls + boot** — VM tuning for the zram-primary layout (no swap read-ahead,
 prefer compressed swap over dropping file cache, keep metadata caches, earlier
-kswapd) and disable `NetworkManager-wait-online` (blocks boot ~5s). Symlinks
-`/etc/sysctl.d/99-vm-tuning.conf`.
+kswapd), **524288 inotify watches** for the dev file watchers (Ubuntu's
+`localsearch` caps it at 65536, which runs out with "ENOSPC: System limit for
+number of file watchers reached"), and disable `NetworkManager-wait-online`
+(blocks boot ~5s). Symlinks `/etc/sysctl.d/{99-vm-tuning,90-inotify}.conf`.
 
 ```bash
 ~/dotfiles/scripts/install-perf-tuning.sh
