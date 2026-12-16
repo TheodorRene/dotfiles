@@ -13,12 +13,14 @@ questions in its own tab.
 1. **Check herdr.** `test "${HERDR_ENV:-}" = 1`. If it fails, say this session is not running in
    herdr and stop.
 
-2. **Work out three things** from the user's message, and ask only if one is missing:
+2. **Work out these** from the user's message, and ask only if one is missing:
    - **Folder** for the new session (e.g. `~/dotfiles`). Default to `$PWD` when the task is about
      this repo.
    - **Name**: two or three words for the tab label ("waybar crash"). The agent name is the same in
      kebab case (`waybar-crash`).
    - **Task**: what the new session should find out or do.
+   - **Model**, only if the user names one ("a Fable session"): the alias for Claude's `--model`
+     (`fable`, `opus`, `sonnet`).
 
 3. **Check for an existing session.** `herdr agent list`. If an agent with that name is live, focus
    it (`herdr agent focus <name>`), tell the user and stop.
@@ -30,6 +32,9 @@ questions in its own tab.
    - Ground rules that fit the task: explain before changing anything, ask before restarting
      services or running anything destructive, don't commit or push unless asked. In
      `~/dotfiles`, add that the repo is public.
+   - Don't restate rules the new session loads anyway from AGENTS.md, CLAUDE.md files and memory
+     (e.g. "dotnet/ is gitignored", "big picture first", "never `just test` with the stack up").
+     Only rules specific to this task.
 
    Keep it to a few sentences. Don't pass on conclusions as facts; say what is a guess.
 
@@ -41,10 +46,10 @@ questions in its own tab.
    EOF
    )
    herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <folder> --label "<Name>" --no-focus
-   herdr agent start <name> --kind claude --pane <.result.root_pane.pane_id> --timeout 60000
+   herdr agent start <name> --kind claude --pane <.result.root_pane.pane_id> --timeout 60000 [-- --model <alias>]
    herdr agent prompt <name> "$brief" --wait --until working --until blocked --timeout 15000
    ```
-   Don't pass the brief to `agent start` after `--`: start then waits until the session is ready
+   Pass only `--model` after `--`, never the brief: start then waits until the session is ready
    again, i.e. until the task is finished, and this session is stuck meanwhile.
 
    If either command reports `blocked` (or `agent_not_ready … blocked`), the new session is waiting
