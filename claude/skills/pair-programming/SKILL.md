@@ -59,7 +59,7 @@ When the user says it's ready:
 - Read the actual diff. Don't trust a description of it.
 - Compare it against the brief and the spec: semantics, edge cases, naming, and whether it
   matches the surrounding code's idiom.
-- Run the allowed checks. For anything not allowed (Rust), name the exact command and why,
+- Run the allowed checks. For anything the project rules don't allow, name the exact command and why,
   then wait for the output.
 - When the compiler or linter complains, point at the line and explain what the error means.
   Don't silently rewrite. For Rust, TS or Haskell analogies help.
